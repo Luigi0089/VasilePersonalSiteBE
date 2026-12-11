@@ -33,3 +33,4 @@ build/
 .vscode/
 
 env.yaml
+rilascia.ps1

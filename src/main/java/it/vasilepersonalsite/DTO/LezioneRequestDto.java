@@ -6,7 +6,9 @@ import it.vasilepersonalsite.validation.OnCreate;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import lombok.Data;
+import lombok.ToString;
 
 import java.time.LocalDate;
 import java.time.LocalTime;
@@ -70,6 +72,16 @@ public class LezioneRequestDto {
     @Schema(description = "E-mail dello studente",
             example = "Pippo@gmail.com")
     private String email;
+
+    // obbligatorio solo in creazione (prova e normale); in modifica/annullamento viene ignorato:
+    // il numero salvato non si può né leggere né cambiare da qui
+    @NotBlank(groups = OnCreate.class)
+    @Pattern(regexp = "^\\+?[0-9 ()./-]{6,20}$",
+            message = "Numero di telefono non valido")
+    @ToString.Exclude
+    @Schema(description = "Numero di telefono dello studente",
+            example = "+39 333 1234567")
+    private String telefono;
 
     @Schema(description = "Indica se la lezione è una lezione di prova",
             example = "false")

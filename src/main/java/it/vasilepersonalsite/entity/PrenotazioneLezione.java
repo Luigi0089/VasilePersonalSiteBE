@@ -7,6 +7,7 @@ import it.vasilepersonalsite.constans.Stato;
 import jakarta.persistence.*;
 import jakarta.validation.constraints.NotBlank;
 import lombok.Data;
+import lombok.ToString;
 import org.apache.commons.text.RandomStringGenerator;
 import org.springframework.data.annotation.Id;
 
@@ -84,6 +85,16 @@ public class PrenotazioneLezione {
             example = "Pippo@gmail.com")
     private String email;
 
+    /*
+     * Dato sensibile: visibile solo nella dashboard admin (LezioneResponseDto.perAdmin).
+     * Nullable: le prenotazioni create prima di questa funzione non hanno il numero.
+     */
+    @Column(name = "telefono", length = 20)
+    @ToString.Exclude
+    @Schema(description = "Numero di telefono dello studente (solo admin)",
+            example = "+39 333 1234567")
+    private String telefono;
+
     @Column(name = "link_meet")
     @Schema(description = "Link Google Meet della lezione, generato alla conferma",
             example = "https://meet.google.com/abc-defg-hij")
@@ -110,6 +121,8 @@ public class PrenotazioneLezione {
         this.orarioFine = lezione.getOrarioFine();
 
         this.email = lezione.getEmail();
+
+        this.telefono = lezione.getTelefono() == null ? null : lezione.getTelefono().trim();
 
         this.lezioneDiProva = lezione.isLezioneDiProva();
 

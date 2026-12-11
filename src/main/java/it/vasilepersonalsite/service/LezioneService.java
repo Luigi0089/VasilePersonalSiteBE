@@ -3,6 +3,7 @@ package it.vasilepersonalsite.service;
 import it.vasilepersonalsite.DTO.LezionePubblicaDto;
 import it.vasilepersonalsite.DTO.LezioneRequestDto;
 import it.vasilepersonalsite.DTO.LezioneResponseDto;
+import it.vasilepersonalsite.DTO.LinkMeetResponseDto;
 import it.vasilepersonalsite.entity.PrenotazioneLezione;
 
 import java.time.LocalDate;
@@ -29,6 +30,8 @@ public interface LezioneService {
      long eliminaPrenotazioniAlmeno30GiorniPrima(LocalDate dataRiferimento);
 
      String confermaLezione( String id);
+
+     LinkMeetResponseDto creaLinkMeetEInoltraAlloStudente(String id);
 
      String rifiutaLezione( String id);
 

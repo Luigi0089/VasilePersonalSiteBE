@@ -164,14 +164,30 @@ class EmailEPrivacyTest {
     @Test
     void notificaPrenotazioneStudenteEAdmin() throws Exception {
         attendiMailjet(2);
-        LezioneResponseDto dto = new LezioneResponseDto(lezioneConfermata());
+        PrenotazioneLezione l = lezioneConfermata();
+        l.setTelefono("+39 333 1234567");
+        LezioneResponseDto dto = LezioneResponseDto.perAdmin(l);
         dto.setCodiceModifica("ABCD1234");
         service.sendNotificaLezione(dto, "studente@example.invalid", false);
         server.verify();
 
         List<String> destinatari = new ArrayList<>();
         for (String p : payload) {
-            destinatari.add(json.readTree(p).at("/Messages/0/To/0/Email").asText());
+            JsonNode msg = json.readTree(p).get("Messages").get(0);
+            String to = msg.at("/To/0/Email").asText();
+            String html = msg.get("HTMLPart").asText();
+            destinatari.add(to);
+
+            // il telefono non deve comparire in nessuna mail, nemmeno se il DTO lo contiene
+            assertFalse(html.contains("333 1234567"), "telefono presente nella mail a " + to);
+            assertFalse(html.contains("tel:"), "link tel: presente nella mail a " + to);
+            assertFalse(msg.toString().contains("333 1234567"), "telefono nel payload Mailjet a " + to);
+
+            if (to.equals("admin@example.invalid")) {
+                // la mail all'admin non riporta nemmeno l'email dello studente
+                assertFalse(html.contains("studente@example.invalid"), "email studente nella mail admin");
+                assertFalse(html.contains("mailto:"), "link mailto: nella mail admin");
+            }
         }
         assertTrue(destinatari.containsAll(List.of("studente@example.invalid", "admin@example.invalid")));
     }

@@ -232,6 +232,98 @@ public class EmailServiceImpl implements EmailService {
 
     @Override
     @Async
+    public void inviaLinkMeet(PrenotazioneLezione lezione) {
+        if (lezione == null || lezione.getEmail() == null || lezione.getEmail().isBlank()
+                || lezione.getLinkMeet() == null || lezione.getLinkMeet().isBlank()) {
+            log.warn("Invio link Meet saltato: dati mancanti per la lezione {}",
+                    lezione == null ? "sconosciuta" : lezione.getId());
+            return;
+        }
+
+        try {
+            String nome = HtmlUtils.htmlEscape(lezione.getNomeStudente());
+            String materia = HtmlUtils.htmlEscape(lezione.getMateria());
+            String link = HtmlUtils.htmlEscape(lezione.getLinkMeet());
+            String html = """
+                    <html>
+                      <body style="font-family: Arial, sans-serif; background-color:#f5f5f5; padding:20px;">
+                        <div style="max-width:600px; margin:0 auto; background-color:#ffffff; border-radius:8px; padding:20px; box-shadow:0 2px 6px rgba(0,0,0,0.1);">
+                          <div style="text-align:center; margin-bottom:20px;">
+                            <img src="cid:logoImage" alt="Logo" style="max-height:60px; margin-bottom:10px;">
+                            <h2 style="margin:0; color:#333;">Link Google Meet della lezione</h2>
+                          </div>
+                          <p>Gentile %s,</p>
+                          <p>il collegamento per la lezione di <strong>%s</strong> del %s dalle %s alle %s è ora disponibile.</p>
+                          <div style="text-align:center; margin:25px 0;">
+                            <a href="%s" style="display:inline-block; padding:12px 22px; background-color:#1a73e8; color:#ffffff; text-decoration:none; border-radius:6px; font-size:14px; font-weight:bold;">Entra nella lezione su Google Meet</a>
+                            <p style="font-size:12px; color:#777; margin:10px 0 0;">Oppure copia questo link: <span style="font-family: monospace;">%s</span></p>
+                          </div>
+                        </div>
+                      </body>
+                    </html>
+                    """.formatted(nome, materia, lezione.getDataLezione(), lezione.getOrarioInizio(),
+                    lezione.getOrarioFine(), link, link);
+
+            String subject = "Link Google Meet - " + lezione.getMateria();
+            log.info("INVIO LINK MEET A STUDENTE : {}", LogPrivacy.email(lezione.getEmail()));
+            inviaEmailConLogo(lezione.getEmail(), subject, html);
+        } catch (Exception e) {
+            log.error("ERRORE INVIO LINK MEET A STUDENTE PER LEZIONE {}", lezione.getId(), e);
+        }
+    }
+
+    @Override
+    @Async
+    public void notificaErroreCreazioneMeet(PrenotazioneLezione lezione) {
+        if (lezione == null) {
+            log.warn("Notifica errore Meet saltata: lezione nulla");
+            return;
+        }
+
+        try {
+            LezioneResponseDto dto = LezioneResponseDto.perAdmin(lezione);
+            String dashboardUrl = HtmlUtils.htmlEscape(gestioneLezioniUrl(dto));
+            String html = """
+                    <html>
+                      <body style="font-family: Arial, sans-serif; background-color:#f5f5f5; padding:20px;">
+                        <div style="max-width:600px; margin:0 auto; background-color:#ffffff; border-radius:8px; padding:20px; box-shadow:0 2px 6px rgba(0,0,0,0.1);">
+                          <div style="text-align:center; margin-bottom:20px;">
+                            <img src="cid:logoImage" alt="Logo" style="max-height:60px; margin-bottom:10px;">
+                            <h2 style="margin:0; color:#b42318;">Link Google Meet non creato</h2>
+                          </div>
+                          <p>Ciao Luigi, la lezione è stata confermata ma Google Meet non ha restituito alcun collegamento.</p>
+                          <h3 style="color:#444;">Dettagli lezione</h3>
+                          <ul style="list-style:none; padding:0;">
+                            <li><strong>Studente:</strong> %s</li>
+                            <li><strong>Materia:</strong> %s</li>
+                            <li><strong>Data:</strong> %s</li>
+                            <li><strong>Orario:</strong> %s - %s</li>
+                          </ul>
+                          <p style="font-size:13px; color:#777;">Apri la dashboard e usa il pulsante per creare nuovamente il link Meet.</p>
+                          <div style="text-align:center; margin-top:25px;">
+                            <a href="%s" style="display:inline-block; padding:12px 20px; background-color:#f1b20b; color:#111; text-decoration:none; border-radius:6px; font-size:14px; font-weight:bold;">Gestisci la lezione</a>
+                          </div>
+                        </div>
+                      </body>
+                    </html>
+                    """.formatted(
+                    HtmlUtils.htmlEscape(lezione.getNomeStudente()),
+                    HtmlUtils.htmlEscape(lezione.getMateria()),
+                    lezione.getDataLezione(),
+                    lezione.getOrarioInizio(),
+                    lezione.getOrarioFine(),
+                    dashboardUrl
+            );
+
+            log.info("INVIO NOTIFICA ERRORE MEET (ADMIN) : {}", LogPrivacy.email(notificationTo));
+            inviaEmailConLogo(notificationTo, "Errore creazione Google Meet - " + lezione.getMateria(), html);
+        } catch (Exception e) {
+            log.error("ERRORE INVIO NOTIFICA ADMIN PER CREAZIONE MEET DELLA LEZIONE {}", lezione.getId(), e);
+        }
+    }
+
+    @Override
+    @Async
     public void annullaLezione(PrenotazioneLezione lezione) {
 
         if (lezione == null) {
@@ -422,7 +514,7 @@ public class EmailServiceImpl implements EmailService {
                         </p>
                     </li>
                   </ul>
-            
+
                   <p style="font-size:13px; color:#777;">
                     Conserva questo codice: ti servirà per modificare o annullare la lezione.
                   </p>

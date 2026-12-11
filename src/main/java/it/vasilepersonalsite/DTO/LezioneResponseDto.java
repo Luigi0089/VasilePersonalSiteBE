@@ -1,9 +1,11 @@
 package it.vasilepersonalsite.DTO;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import io.swagger.v3.oas.annotations.media.Schema;
 import it.vasilepersonalsite.entity.PrenotazioneLezione;
 import lombok.Data;
 import lombok.NoArgsConstructor;
+import lombok.ToString;
 
 import java.time.LocalDate;
 import java.time.LocalTime;
@@ -63,6 +65,24 @@ public class LezioneResponseDto {
             example = "https://meet.google.com/abc-defg-hij")
     private String linkMeet;
 
+    /*
+     * Dato sensibile: valorizzato SOLO da perAdmin(), usato dagli endpoint /admin/**.
+     * Il costruttore normale (creazione, modifica, annullamento) non lo copia mai,
+     * quindi non può finire nelle risposte pubbliche. Con NON_NULL il campo
+     * non compare nemmeno nel JSON pubblico.
+     */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    @ToString.Exclude
+    @Schema(description = "Numero di telefono dello studente (solo risposte admin)",
+            example = "+39 333 1234567")
+    private String telefono;
+
+    /** Vista per la dashboard admin: come il costruttore, più il numero di telefono. */
+    public static LezioneResponseDto perAdmin(PrenotazioneLezione lezione) {
+        LezioneResponseDto dto = new LezioneResponseDto(lezione);
+        dto.telefono = lezione.getTelefono();
+        return dto;
+    }
 
     public LezioneResponseDto(PrenotazioneLezione lezione) {
 

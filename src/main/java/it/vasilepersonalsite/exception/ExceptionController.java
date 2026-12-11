@@ -106,6 +106,16 @@ public class ExceptionController {
     }
 
     // -------------------------
+    // 409 - Creazione link Meet non consentita
+    // -------------------------
+    @ExceptionHandler(MeetLinkCreationNotAllowedException.class)
+    public ResponseEntity<Map<String, Object>> handleMeetLinkCreationNotAllowed(
+            MeetLinkCreationNotAllowedException ex
+    ) {
+        return buildResponse(HttpStatus.CONFLICT, ex.getMessage());
+    }
+
+    // -------------------------
     // 400 - Codice modifica errato
     // -------------------------
     @ExceptionHandler(NoMatchCodeException.class)

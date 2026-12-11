@@ -9,6 +9,10 @@ public interface EmailService {
 
      void confermaLezione(PrenotazioneLezione lezione);
 
+     void inviaLinkMeet(PrenotazioneLezione lezione);
+
+     void notificaErroreCreazioneMeet(PrenotazioneLezione lezione);
+
      void annullaLezione(PrenotazioneLezione lezione);
 
      void sendNotificaUtenzaBloccata(String username, int tentativi, String codiceSblocco);

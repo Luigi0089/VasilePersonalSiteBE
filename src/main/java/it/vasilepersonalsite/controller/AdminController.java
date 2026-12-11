@@ -36,6 +36,12 @@ public class AdminController {
         return ResponseEntity.ok(lezioniService.rifiutaLezione(id));
     }
 
+    @SecurityRequirement(name = "bearerAuth")
+    @PostMapping(value = "/lezioni/{id}/link-meet", produces = "application/json")
+    public ResponseEntity<LinkMeetResponseDto> creaLinkMeet(@PathVariable String id) {
+        return ResponseEntity.ok(lezioniService.creaLinkMeetEInoltraAlloStudente(id));
+    }
+
 
     // ========================
 //       SKILL – ADMIN

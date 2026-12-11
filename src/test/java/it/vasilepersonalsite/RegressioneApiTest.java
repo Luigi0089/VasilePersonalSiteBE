@@ -102,7 +102,7 @@ class RegressioneApiTest {
         return """
                 {"nomeStudente":"Studente Test","materia":"Analisi 1","livello":"Universita",
                  "note":"nota di prova","dataLezione":"%s","orarioInizio":"%s","orarioFine":"%s",
-                 "email":"studente@example.invalid","lezioneDiProva":%s}
+                 "email":"studente@example.invalid","telefono":"+39 333 1234567","lezioneDiProva":%s}
                 """.formatted(data, inizio, fine, prova);
     }
 
@@ -133,6 +133,14 @@ class RegressioneApiTest {
         return http.exchange(API + path, HttpMethod.GET, new HttpEntity<>(h), String.class);
     }
 
+    private ResponseEntity<String> postHttp(String path, String token) {
+        HttpHeaders h = new HttpHeaders();
+        if (token != null) {
+            h.setBearerAuth(token);
+        }
+        return http.exchange(API + path, HttpMethod.POST, new HttpEntity<>(h), String.class);
+    }
+
     @Test
     void endpointAdminRichiedonoToken() {
         for (String path : List.of(
@@ -146,6 +154,10 @@ class RegressioneApiTest {
             assertEquals(401, r.getStatusCode().value(), path);
             assertTrue(r.getBody().contains("\"status\": 401"), path);
         }
+
+        ResponseEntity<String> r = postHttp("/admin/lezioni/x/link-meet", null);
+        assertEquals(401, r.getStatusCode().value());
+        assertTrue(r.getBody().contains("\"status\": 401"));
     }
 
     @Test
@@ -414,6 +426,111 @@ class RegressioneApiTest {
         JsonNode lista = json.readTree(r.getBody());
         assertEquals("https://meet.google.com/aaa-bbbb-ccc", lista.get(0).get("linkMeet").asText());
         assertEquals("studente@example.invalid", lista.get(0).get("email").asText());
+        // la dashboard admin riceve il telefono
+        assertEquals("+39 333 1234567", lista.get(0).get("telefono").asText());
+    }
+
+    @Test
+    void creaLinkMeetPerLezioneConfermataEInoltraAlloStudente() throws Exception {
+        creaAdmin("admin", "pwd-admin");
+        String token = login("admin", "pwd-admin");
+        String id = creaLezione(lunedi, "18:00:00", "19:00:00").get("id").asText();
+        PrenotazioneLezione lezione = lezioneDao.findById(id).orElseThrow();
+        lezione.setStato("Confermata");
+        lezioneDao.save(lezione);
+        when(googleMeetService.creaLinkMeet(any())).thenReturn("https://meet.google.com/nuovo-link");
+
+        ResponseEntity<String> risposta = postHttp("/admin/lezioni/" + id + "/link-meet", token);
+
+        assertEquals(200, risposta.getStatusCode().value());
+        JsonNode body = json.readTree(risposta.getBody());
+        assertTrue(body.get("linkMeetCreato").asBoolean());
+        assertEquals("https://meet.google.com/nuovo-link", body.at("/lezione/linkMeet").asText());
+        assertEquals("https://meet.google.com/nuovo-link", lezioneDao.findById(id).orElseThrow().getLinkMeet());
+        verify(emailService).inviaLinkMeet(any());
+    }
+
+    @Test
+    void retryLinkMeetFallitoAvvisaSoloAdminEMantieneLezioneConfermata() throws Exception {
+        creaAdmin("admin", "pwd-admin");
+        String token = login("admin", "pwd-admin");
+        String id = creaLezione(lunedi, "18:00:00", "19:00:00").get("id").asText();
+        PrenotazioneLezione lezione = lezioneDao.findById(id).orElseThrow();
+        lezione.setStato("Confermata");
+        lezioneDao.save(lezione);
+        when(googleMeetService.creaLinkMeet(any())).thenReturn(null);
+
+        ResponseEntity<String> risposta = postHttp("/admin/lezioni/" + id + "/link-meet", token);
+
+        assertEquals(200, risposta.getStatusCode().value());
+        assertFalse(json.readTree(risposta.getBody()).get("linkMeetCreato").asBoolean());
+        PrenotazioneLezione salvata = lezioneDao.findById(id).orElseThrow();
+        assertEquals("Confermata", salvata.getStato());
+        assertNull(salvata.getLinkMeet());
+        verify(emailService).notificaErroreCreazioneMeet(any());
+        verify(emailService, never()).inviaLinkMeet(any());
+    }
+
+    @Test
+    void creaLinkMeetRifiutaLezioneNonConfermata() throws Exception {
+        creaAdmin("admin", "pwd-admin");
+        String token = login("admin", "pwd-admin");
+        String id = creaLezione(lunedi, "18:00:00", "19:00:00").get("id").asText();
+
+        ResponseEntity<String> risposta = postHttp("/admin/lezioni/" + id + "/link-meet", token);
+
+        assertEquals(409, risposta.getStatusCode().value());
+        verifyNoInteractions(googleMeetService);
+        verify(emailService, never()).inviaLinkMeet(any());
+        verify(emailService, never()).notificaErroreCreazioneMeet(any());
+    }
+
+    @Test
+    void creaLinkMeetInesistenteRestituisce404() throws Exception {
+        creaAdmin("admin", "pwd-admin");
+        String token = login("admin", "pwd-admin");
+
+        ResponseEntity<String> risposta = postHttp("/admin/lezioni/inesistente/link-meet", token);
+
+        assertEquals(404, risposta.getStatusCode().value());
+        verifyNoInteractions(googleMeetService);
+        verify(emailService, never()).inviaLinkMeet(any());
+        verify(emailService, never()).notificaErroreCreazioneMeet(any());
+    }
+
+    @Test
+    void telefonoObbligatorioInCreazioneEMaiEsposto() throws Exception {
+        // senza telefono (o con telefono non valido) la prenotazione è rifiutata
+        String senza = richiestaLezione(lunedi, "18:00:00", "19:00:00", false)
+                .replace("\"telefono\":\"+39 333 1234567\",", "");
+        mvc.perform(post(API + "/lezioni").contentType(MediaType.APPLICATION_JSON).content(senza))
+                .andExpect(status().isBadRequest());
+        String invalido = richiestaLezione(lunedi, "18:00:00", "19:00:00", false)
+                .replace("+39 333 1234567", "abc");
+        mvc.perform(post(API + "/lezioni").contentType(MediaType.APPLICATION_JSON).content(invalido))
+                .andExpect(status().isBadRequest());
+
+        // creazione ok: la risposta pubblica non contiene il telefono, il DB sì
+        JsonNode creata = creaLezione(lunedi, "18:00:00", "19:00:00");
+        assertTrue(creata.path("telefono").isMissingNode());
+        String id = creata.get("id").asText();
+        assertEquals("+39 333 1234567", lezioneDao.findById(id).orElseThrow().getTelefono());
+
+        // il calendario pubblico non lo contiene
+        MvcResult pubblico = mvc.perform(get(API + "/lezioni/settimana").param("data", lunedi.toString()))
+                .andExpect(status().isOk()).andReturn();
+        assertFalse(pubblico.getResponse().getContentAsString().contains("333"));
+
+        // la modifica con codice non lo restituisce e non lo cambia, anche se il client prova a inviarlo
+        String body = """
+                {"id":"%s","codiceModifica":"%s","materia":"Analisi 1","livello":"Universita",
+                 "telefono":"+39 999 0000000",
+                 "dataLezione":"%s","orarioInizio":"18:30:00","orarioFine":"19:30:00"}
+                """.formatted(id, creata.get("codiceModifica").asText(), lunedi);
+        MvcResult mod = mvc.perform(put(API + "/lezioni/modifica").contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk()).andReturn();
+        assertTrue(json.readTree(mod.getResponse().getContentAsString()).path("telefono").isMissingNode());
+        assertEquals("+39 333 1234567", lezioneDao.findById(id).orElseThrow().getTelefono());
     }
 
     /*

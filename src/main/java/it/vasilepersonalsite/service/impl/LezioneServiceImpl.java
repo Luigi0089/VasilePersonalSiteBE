@@ -4,10 +4,12 @@ import it.vasilepersonalsite.DAO.LezioneDao;
 import it.vasilepersonalsite.DTO.LezionePubblicaDto;
 import it.vasilepersonalsite.DTO.LezioneRequestDto;
 import it.vasilepersonalsite.DTO.LezioneResponseDto;
+import it.vasilepersonalsite.DTO.LinkMeetResponseDto;
 import it.vasilepersonalsite.constans.Stato;
 import it.vasilepersonalsite.entity.PrenotazioneLezione;
 import it.vasilepersonalsite.exception.ConflictException;
 import it.vasilepersonalsite.exception.LessonNotFoundException;
+import it.vasilepersonalsite.exception.MeetLinkCreationNotAllowedException;
 import it.vasilepersonalsite.exception.NoMatchCodeException;
 import it.vasilepersonalsite.service.EmailService;
 import it.vasilepersonalsite.service.GoogleMeetService;
@@ -111,7 +113,7 @@ public class LezioneServiceImpl implements LezioneService {
         // mappa DTO risposta
         LezioneResponseDto response = new LezioneResponseDto(lezionePrenotata);
 
-        // invio email (senza far fallire la prenotazione)
+        // invio email (senza far fallire la prenotazione): il telefono non viaggia mai per email
         try {
             emailService.sendNotificaLezione(response, lezione.getEmail(), false);
         } catch (Exception e) {
@@ -215,6 +217,8 @@ public class LezioneServiceImpl implements LezioneService {
             lezionePrenotata.setOrarioInizio(lezione.getOrarioInizio());
             lezionePrenotata.setOrarioFine(lezione.getOrarioFine());
             lezionePrenotata.setLivello(lezione.getLivello());
+
+            // il telefono NON si modifica da qui (e non viene mai restituito): resta quello salvato
 
             // il calendario pubblico non espone le note salvate: le sovrascrivo
             // solo se lo studente ne ha scritte di nuove, altrimenti restano quelle originali
@@ -365,7 +369,7 @@ public class LezioneServiceImpl implements LezioneService {
         );
 
         return lezioni.stream()
-                .map(LezioneResponseDto::new)
+                .map(LezioneResponseDto::perAdmin)
                 .collect(Collectors.toList());
     }
 
@@ -409,7 +413,7 @@ public class LezioneServiceImpl implements LezioneService {
         );
 
         return lezioni.stream()
-                .map(LezioneResponseDto::new)
+                .map(LezioneResponseDto::perAdmin)
                 .collect(Collectors.toList());
     }
 
@@ -441,7 +445,7 @@ public class LezioneServiceImpl implements LezioneService {
                 lezioni.size(), giornoQualsiasiDellaSettimana, sabato);
 
         return lezioni.stream()
-                .map(LezioneResponseDto::new)
+                .map(LezioneResponseDto::perAdmin)
                 .collect(Collectors.toList());
     }
 
@@ -467,21 +471,66 @@ public class LezioneServiceImpl implements LezioneService {
     @Override
     public String confermaLezione(String id) {
 
-       PrenotazioneLezione lezione = trovaLezioneById(id);
+       PrenotazioneLezione lezione = lezioneEsistente(id);
 
        lezione.setStato(Stato.CONFERMATA.getLabel());
 
        // il link Meet si crea una volta sola: se la lezione è già stata confermata si riusa
-       if (lezione.getLinkMeet() == null || lezione.getLinkMeet().isBlank()) {
+       if (linkMeetAssente(lezione)) {
            lezione.setLinkMeet(googleMeetService.creaLinkMeet(lezione));
        }
 
        lezioneDao.save(lezione);
        calendarioModificato("conferma"); // lo stato visibile passa a "Confermata"
 
-       emailService.confermaLezione(lezione);
+       if (linkMeetAssente(lezione)) {
+           // L'errore viene comunicato soltanto all'amministratore: allo studente
+           // non parte una conferma priva del collegamento Meet.
+           emailService.notificaErroreCreazioneMeet(lezione);
+       } else {
+           emailService.confermaLezione(lezione);
+       }
 
         return "Lezione di giorno "+ lezione.getDataLezione() + " alle ore " + lezione.getOrarioInizio() + " Confermata";
+    }
+
+    @Override
+    public LinkMeetResponseDto creaLinkMeetEInoltraAlloStudente(String id) {
+        PrenotazioneLezione lezione = lezioneEsistente(id);
+
+        if (!Stato.CONFERMATA.getLabel().equals(lezione.getStato()) || lezione.isAnnullata()) {
+            throw new MeetLinkCreationNotAllowedException(
+                    "Il link Meet può essere creato solo per una lezione confermata e non annullata"
+            );
+        }
+
+        if (!linkMeetAssente(lezione)) {
+            return new LinkMeetResponseDto(LezioneResponseDto.perAdmin(lezione), true);
+        }
+
+        String linkMeet = googleMeetService.creaLinkMeet(lezione);
+        if (linkMeet == null || linkMeet.isBlank()) {
+            emailService.notificaErroreCreazioneMeet(lezione);
+            return new LinkMeetResponseDto(LezioneResponseDto.perAdmin(lezione), false);
+        }
+
+        lezione.setLinkMeet(linkMeet);
+        lezioneDao.save(lezione);
+        emailService.inviaLinkMeet(lezione);
+
+        return new LinkMeetResponseDto(LezioneResponseDto.perAdmin(lezione), true);
+    }
+
+    private PrenotazioneLezione lezioneEsistente(String id) {
+        PrenotazioneLezione lezione = trovaLezioneById(id);
+        if (lezione == null) {
+            throw new LessonNotFoundException("Lezione con id " + id + " non trovata");
+        }
+        return lezione;
+    }
+
+    private boolean linkMeetAssente(PrenotazioneLezione lezione) {
+        return lezione.getLinkMeet() == null || lezione.getLinkMeet().isBlank();
     }
 
     /**
